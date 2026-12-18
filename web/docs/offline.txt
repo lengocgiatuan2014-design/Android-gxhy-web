@@ -1,0 +1,57 @@
+# 共享货源 · 开发者快速接入指南
+
+## 1. 第一次运行
+
+解压 gxhy-developer.zip，进入解压目录。使用 Python 3.10 或以上版本，无需安装依赖、登录或填写令牌。不要直接在压缩包里运行。
+
+1. 在第一个终端执行 `python -X utf8 demo.py`，保留该窗口。macOS / Linux 可将 python 换成 python3。
+2. 浏览器打开 http://127.0.0.1:8788/docs 。展开「货源时间线」，点 Try it out → Execute，检查 HTTP 200 和 data.result。
+3. 在同一目录打开第二个终端执行 `python -X utf8 quickstart.py`。输出货号、商品标题、规格数和店名，即四步联调成功。
+4. 用完在第一个终端按 Ctrl+C。端口被占用时，两个命令都加 `--port 8790`，并把浏览器和代码里的 8788 改为 8790。
+
+双击 swagger.html 可以离线阅读；只有从本机离线服务打开才支持调试。导入 Apifox / Postman 时选择包内 openapi.json，或使用 http://127.0.0.1:8788/openapi.json 。
+
+127.0.0.1 是调用者自己的电脑。给同事发压缩包，不是只发网址。本服务不开放跨域，不要把端口暴露到公网。浏览器脚本需同源；JavaScript 示例可在 Node.js 18+ 中运行。Windows PowerShell 中使用 curl.exe 代替 curl。
+
+## 2. 先看模式，再发请求
+
+    curl --noproxy '*' -sS http://127.0.0.1:8788/api/status
+    curl --noproxy '*' -sS -H 'X-GXHY-Mode: offline' 'http://127.0.0.1:8788/api/v1/products?size=1'
+
+确认 mode 为 offline、live 为 false。demo=true 指便携模拟包：33 个独立 GET 路径返回固定合成示例，仅测试参数、请求、解析和页面联调。改变页码、关键词、排序不会产生新的记录。模拟包不含账号、上游客户端或真实响应；路径标识请用示例值。
+
+项目内另有完整离线实例：在项目目录运行 `python -I -X utf8 scripts/web_server.py --port 8788`，二者只选一个。完整实例使用更丰富的本地数据，部分筛选和翻页是模拟行为。仅完整实例另有 GET /api/catalog 和原 POST /api/call。旧进程未加载 v1 时，使用新离线端口，不要把测试指向真实实例。
+
+## 3. 从列表走到详情
+
+以下路径均以 /api/v1 为前缀。GET 请求不传 JSON 请求体，不要在查询串中重复传路径参数。示例用 X-GXHY-Mode: offline 防止误调真实模式。
+
+- GET /products?size=1 → 先检查 data.result 是否为空，再取首条 item。
+- GET /products/{code} → 用 item.code。标题在 data.product.title，价格在 data.product.price，图片在 data.product.pics.picList；没有图片时不要取第 0 项。
+- GET /products/{code}/specs 和 /products/{code}/sales → 同一货号。规格在 data.goodsSpec，购买记录在 data.list。
+- GET /recommendations/{id} → 用 item.id，不是 item.code。两个标识都按字符串保存。
+- GET /merchants/{uid} → 用 item.holder 或详情 data.archies.uid。商家名为 data.archies.nickName。
+- GET /merchants/{uid}/products、/reviews、/ratings → 店铺货源、评价明细、评分。后两项也接在 /merchants/{uid} 后。
+
+## 4. 搜索、分类、榜单和消息
+
+- 热词 /keywords/hot → data[].name → /keywords/suggestions?keyword=风 → /products/search?keyword=风衣 。用 URL 编码传中文。
+- 分类 /categories → data.type[].typeId → /merchants?typeId=1 或 /merchants/rank?source=8&typeId=1。人群 ID 来自 data.crowd[].id。
+- 搜索时传非空 keyword 或筛选条件。数组和对象先转 JSON 字符串再 URL 编码，一项只传一次。例：crowdId=[1] 编码为 crowdId=%5B1%5D；attrName={"1":["黑色"]}。数字服务 ID 不等同于任意服务字符串。示例 ID 仅用于演示。
+- 消息 /notices/unread 看 data.count，/notices/system?page=0&size=1 取最新一条，/notices/orders 可能为空。
+- 仅声明 page 的接口能翻页，0 起，最大 1000。仅声明 size 的接口可传 1–80，默认 30。不要假设时间线是稳定分页；按 id 去重，空页或无新增时停止。
+
+## 5. 读懂返回值和错误
+
+检查 HTTP 状态和 ok，再读 data。列表有时直接是 data 数组，有时在 data.result；每项展开后看「返回字段」。可选字段可能为空或缺失。未见非空样本的条目不推测内部结构。
+
+- endpoint 为操作名，response 是业务回包，data 对应 response.data。tier 为请求形态分档，不代表成功；cached 表示缓存命中。
+- ms、http_ms 为处理耗时（毫秒）。quota.used 是计数，预算 budget 和剩余 remaining 离线为空。模拟包中数值仅用于演示。
+- masked_contact、contact_mode 是显示策略，不是授权标志。请勿依赖未列出的扩展字段，也不要转发原始响应或日志。
+- 400：检查缺失参数、类型、范围、重复键和 URL 编码；请求路径含查询串不超过 4096 字节。
+- 403：检查本机地址、跨域和运行模式，不要去掉离线保护来重试。
+- 404：确认端口、v1 路径及标识。模拟包只识别示例 ID。若状态不含 demo 或 api_version，可能是旧服务。
+- 409：服务停止、额度不足或完整离线实例未找到数据；查看 error、stopped 和 /api/status，不要自动重试。
+- 415：旧版 POST 需 application/json。500：保留时间、操作名和脱敏错误，联系维护者。
+
+每个独立 GET 操作都附 cURL、Python、JavaScript 示例。便携版不会连接 App 后端；联调成功不代表真实业务已验证。

@@ -1,0 +1,28 @@
+# 共享货源 · 本机真实服务调用指南
+
+只在自己的电脑上使用。文档不会替你发送业务请求。判断是否为真实服务要看状态，不能只看端口号。
+
+1. GET /api/status：确认 mode 为 live、live 为 true、stopped 为空，remaining 和当日额度充足。首次访问可能额外消耗一次会话初始化请求。
+2. GET /api/catalog：endpoints[].name 是可用的操作名。不要直接调用其中的 host 或 path。
+3. POST /api/call：发送 UTF-8 JSON，Content-Type: application/json，正文 1–4096 字节。数字不要加引号，page 从 0 开始。以下命令会请求真实数据，请按需执行。
+
+```powershell
+$base = 'http://127.0.0.1:8787'
+$s = Invoke-RestMethod "$base/api/status"
+if ($s.mode -ne 'live' -or !$s.live -or $s.stopped -or $s.remaining -lt 2 -or ($s.day_cap - $s.day_used) -lt 2) { throw '检查运行模式、停止原因及额度' }
+$r = Invoke-RestMethod "$base/api/call" -Method Post -ContentType 'application/json' -Body '{"endpoint":"timeline","page":0,"size":1}'
+if (!$r.ok) { throw $r.error }
+$r.data.result | Select-Object -First 1 -Property title,price,code,id,holder
+```
+
+从 data.result 选择同一条货源，把模板里的 ${…} 替换为实际值。没有结果时不要继续查详情。
+
+- 商品详情：{"endpoint":"product_detail","pid":"${code}"}
+- 商品推荐：{"endpoint":"product_recommend","pid":"${id}"}
+- 商品规格：{"endpoint":"goods_spec","goods":"${code}"}
+- 店铺资料：{"endpoint":"store_info","uid":"${holder}"}
+
+成功：HTTP 200 且 ok=true，读取 data。cached=true 表示来自缓存，不是本次重新获取。quota 是请求计数和额度。空数组并不代表失败。
+失败：读取 error。400 检查参数；403 检查本机地址和调用限制；404 核对目录；409 检查额度或停止原因，不要自动重试；415 检查 Content-Type；500 记录操作名与时间后排查。旧进程的 attrName 筛选未复验。
+
+文档范围：本机 Web 页面使用的三个 HTTP 路径。33 项业务按 endpoint 分开展示，导入 OpenAPI 后会合并为一条 POST，这是实际路由。只提供请求模板与字段结构，不包含账号、联系方式或原始回包。不要把本机服务或返回内容直接公开。

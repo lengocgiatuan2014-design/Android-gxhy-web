@@ -1,0 +1,5273 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "共享货源 · 真实服务",
+    "version": "2026.12.16",
+    "description": "**33 项业务共用 `POST /api/call`**，通过 JSON 中的 `endpoint` 区分。先展开 `timeline` 看货源列表，再用同一条记录的 `code` 查详情、`id` 查推荐、`holder` 查店铺。\n\n截至 2026-12-16，26 项有 Web 调用成功记录，7 项仅在电脑端验证。历史成功不代表所有参数均已验证，也不保证当前可用。\n\n页面只读，不会发送业务请求。调用前检查 `/api/status`。真实请求可能消耗额度；`cached=true` 表示命中缓存。"
+  },
+  "security": [],
+  "paths": {
+    "/api/status": {
+      "get": {
+        "tags": [
+          "服务"
+        ],
+        "operationId": "getStatus",
+        "summary": "查看运行状态",
+        "description": "检查 `mode=live`、`live=true`、`stopped` 为空。不要公开状态原文。\n\n| 字段 | 说明 |\n|---|---|\n| `used` / `budget` / `remaining` | 本次运行已用、总额度与剩余额度 |\n| `day_used` / `day_cap` | 今日已用与每日上限 |\n| `logged_in` | 是否已建立会话 |\n| `cache_ttl` | 缓存有效期（秒） |\n| `stopped` | 停止原因；不为空时停止调用 |",
+        "responses": {
+          "200": {
+            "description": "查看运行状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host 不受信任，或当前参数组合未获放行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/catalog": {
+      "get": {
+        "tags": [
+          "服务"
+        ],
+        "operationId": "getCatalog",
+        "summary": "查询操作目录",
+        "description": "使用 endpoints[].name 作为 endpoint。method、host、path 是上游元数据，不是调用入口。failed 为停用名称到原因的映射。\n\n`endpoints[].title` 为操作名的中文说明；`args` 给出可用参数；`need_session` 表示是否需要会话。目录内的历史标记可能早于后续成功记录，不能据此推断所有参数均已验证。",
+        "responses": {
+          "200": {
+            "description": "查询操作目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host 不受信任，或当前参数组合未获放行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/call": {
+      "post": {
+        "tags": [
+          "业务"
+        ],
+        "operationId": "callEndpoint",
+        "summary": "调用数据接口（33 个操作）",
+        "description": "按 endpoint 选择请求和返回结构。UTF-8 JSON 请求体 1–4096 字节。仅在 HTTP 200 且 ok=true 时读取 data。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功，按 endpoint 解析 data。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallSuccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求体格式、长度或参数不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Host 不受信任，或当前参数组合未获放行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "缺少 endpoint、名称未知或操作已停用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "预算不足或服务停止；请检查状态，不要自动重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "必须使用 application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "本地服务内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8787",
+      "description": "本机真实服务，先确认运行模式"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "Status": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live"
+            ]
+          },
+          "live": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "day_used": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "day_cap": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stopped": {
+            "type": "string",
+            "nullable": true,
+            "description": "停止原因；正常时为 null。"
+          },
+          "logged_in": {
+            "type": "boolean"
+          },
+          "profile": {
+            "type": "object",
+            "nullable": true
+          },
+          "cache_ttl": {
+            "type": "number"
+          },
+          "approval": {
+            "type": "string",
+            "nullable": true
+          },
+          "allow_unverified": {
+            "type": "boolean"
+          },
+          "show_contact": {
+            "type": "boolean"
+          },
+          "block_unverified": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "live",
+          "used",
+          "budget",
+          "remaining",
+          "day_used",
+          "day_cap",
+          "stopped",
+          "logged_in",
+          "profile",
+          "cache_ttl",
+          "approval",
+          "allow_unverified",
+          "show_contact",
+          "block_unverified",
+          "note"
+        ]
+      },
+      "Catalog": {
+        "type": "object",
+        "properties": {
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            }
+          },
+          "tiers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "failed": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "image": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "endpoints",
+          "tiers",
+          "failed",
+          "image"
+        ]
+      },
+      "CatalogEntry": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "need_session": {
+            "type": "boolean"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "pc_verified": {
+            "type": "string",
+            "nullable": true
+          },
+          "capture_verified": {
+            "type": "string",
+            "nullable": true
+          },
+          "about": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "boolean"
+              },
+              "size": {
+                "type": "boolean"
+              },
+              "keyword": {
+                "type": "string",
+                "nullable": true
+              },
+              "uid": {
+                "type": "boolean"
+              },
+              "pid": {
+                "type": "string",
+                "nullable": true
+              },
+              "goods": {
+                "type": "boolean"
+              },
+              "extra": {
+                "type": "object"
+              },
+              "extra_names": {
+                "type": "object"
+              },
+              "filters": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "nullable": true
+              }
+            },
+            "required": [
+              "page",
+              "size",
+              "keyword",
+              "uid",
+              "pid",
+              "goods",
+              "extra",
+              "extra_names",
+              "filters"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "method",
+          "host",
+          "path",
+          "query",
+          "need_session",
+          "tier",
+          "pc_verified",
+          "capture_verified",
+          "about",
+          "args"
+        ]
+      },
+      "Quota": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "累计使用量"
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "预算"
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "剩余额度"
+          }
+        },
+        "required": [
+          "used",
+          "budget",
+          "remaining"
+        ]
+      },
+      "CallError": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "操作是否成功"
+          },
+          "error": {
+            "type": "string",
+            "description": "失败原因"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "是否已停止"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          }
+        },
+        "required": [
+          "ok",
+          "error"
+        ]
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "货源 ID，供推荐接口使用"
+          },
+          "code": {
+            "type": "string",
+            "description": "货号，供详情、规格及最近购买使用"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "description": "标题"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "正文或说明"
+          },
+          "price": {
+            "type": "number",
+            "nullable": true,
+            "description": "显示价格（元），为空或非正时不展示"
+          },
+          "holder": {
+            "type": "string",
+            "nullable": true,
+            "description": "发布商家 uid"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true,
+            "description": "发布者关联标识，可空"
+          },
+          "createdTime": {
+            "type": "integer",
+            "description": "创建时间（毫秒时间戳）"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "description": "地区"
+          },
+          "pictureCount": {
+            "type": "integer",
+            "description": "商品图片数"
+          },
+          "pics": {
+            "type": "object",
+            "properties": {
+              "picList": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "图片地址数组，首张为封面"
+              }
+            },
+            "description": "商品媒体"
+          },
+          "views": {
+            "type": "integer",
+            "nullable": true,
+            "description": "浏览量"
+          }
+        }
+      },
+      "Merchant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "商家记录 ID，不能代替 uid"
+          },
+          "uid": {
+            "type": "string",
+            "description": "店铺、货源和评价接口使用的商家 uid"
+          },
+          "nickName": {
+            "type": "string",
+            "nullable": true,
+            "description": "显示昵称"
+          },
+          "marketName": {
+            "type": "string",
+            "nullable": true,
+            "description": "市场名称"
+          },
+          "floor": {
+            "type": "integer",
+            "description": "楼层"
+          },
+          "houseNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "档口号"
+          },
+          "remark": {
+            "type": "string",
+            "nullable": true,
+            "description": "商家简介"
+          },
+          "iconUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "头像地址"
+          }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "记录标识"
+          },
+          "sellerUid": {
+            "type": "string",
+            "nullable": true,
+            "description": "被评价商家 uid"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "description": "正文或说明"
+          },
+          "pictureNum": {
+            "type": "integer",
+            "description": "图片数量"
+          },
+          "overallScore": {
+            "type": "number",
+            "description": "综合评分"
+          },
+          "qualityScore": {
+            "type": "number",
+            "description": "质量评分"
+          },
+          "serviceScore": {
+            "type": "number",
+            "description": "服务评分"
+          },
+          "shipScore": {
+            "type": "number",
+            "description": "发货评分"
+          },
+          "createdTime": {
+            "type": "integer",
+            "description": "创建时间（毫秒时间戳）"
+          },
+          "pictureUrlList": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "评价图片地址"
+          }
+        }
+      },
+      "Feed": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "description": "主要结果"
+          },
+          "superShow": {
+            "type": "array",
+            "items": {},
+            "description": "顶部推荐位"
+          },
+          "attr": {
+            "type": "array",
+            "items": {},
+            "description": "筛选项"
+          }
+        }
+      },
+      "Spec": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "记录标识"
+          },
+          "goodsCode": {
+            "type": "string",
+            "description": "所属货号"
+          },
+          "specName": {
+            "type": "string",
+            "nullable": true,
+            "description": "规格名称"
+          },
+          "specGoodsPrice": {
+            "type": "number",
+            "description": "规格售价（元）"
+          },
+          "specGoodsStorage": {
+            "type": "integer",
+            "description": "规格库存"
+          },
+          "specSaleNum": {
+            "type": "integer",
+            "description": "规格销量"
+          }
+        }
+      },
+      "RequestNowCity": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "now_city"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "当前城市",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 当前市场所在城市。这里只列出城市标识、名称与编码。\n\n当前城市（含客服微信、小程序码等联系方式）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"now_city\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `now_city` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.id` | string | 记录标识 |\n| `data.name` | string | 名称 |\n| `data.code` | string | 城市编码 |",
+        "x-group": "分类与发现",
+        "x-evidence": "pc-only"
+      },
+      "ResultNowCity": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "now_city"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "记录标识"
+              },
+              "name": {
+                "type": "string",
+                "description": "名称"
+              },
+              "code": {
+                "type": "string",
+                "description": "城市编码"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestHotKeywords": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "hot_keywords"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "热搜词",
+        "description": "**历史验证：Web 服务有成功记录。** 热词数组。name 可直接用作关键词。\n\n搜索页的「搜索热词」：[{score, name}]，score 界面上不显示\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"hot_keywords\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `hot_keywords` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].name` | string | 名称 |\n| `data[].score` | string | 热度分值（字符串） |",
+        "x-group": "分类与发现",
+        "x-evidence": "web"
+      },
+      "ResultHotKeywords": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "hot_keywords"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "名称"
+                },
+                "score": {
+                  "type": "string",
+                  "description": "热度分值（字符串）"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestAllTypes": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "all_types"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "全部分类与人群属性",
+        "description": "**历史验证：Web 服务有成功记录。** 先取分类和人群，再选择筛选项。只使用已确认的标识类型，不要把显示名当作 ID。\n\n全部分类、人群、服务、退货期限、品牌（筛选页和「商户」页顶部的分类条用）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"all_types\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `all_types` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.type` | array | 分类列表 |\n| `data.type[]` | object | 列表元素 |\n| `data.type[].typeId` | integer | 分类 ID |\n| `data.type[].typeName` | string | 分类名称 |\n| `data.type[].parts` | array | 子分组 |\n| `data.type[].parts[]` | object | 列表元素 |\n| `data.type[].parts[].partsId` | integer | 分组 ID |\n| `data.type[].parts[].partsName` | string | 分组名称 |\n| `data.crowd` | array | 适用人群 |\n| `data.crowd[]` | object | 列表元素 |\n| `data.crowd[].id` | integer | 记录标识 |\n| `data.crowd[].name` | string | 名称 |\n| `data.service` | array | 服务选项 |\n| `data.service[]` | object | 列表元素 |\n| `data.service[].id` | string | 记录标识 |\n| `data.service[].description` | string | 正文或说明 |\n| `data.term` | array | 售后期限 |\n| `data.term[]` | object | 列表元素 |\n| `data.term[].id` | integer | 记录标识 |\n| `data.term[].description` | string | 正文或说明 |\n| `data.brand` | array | 品牌列表 |\n| `data.brand[]` | object | 列表元素 |\n| `data.brand[].id` | integer | 记录标识 |\n| `data.brand[].name` | string | 名称 |",
+        "x-group": "分类与发现",
+        "x-evidence": "web"
+      },
+      "ResultAllTypes": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "all_types"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "typeId": {
+                      "type": "integer",
+                      "description": "分类 ID"
+                    },
+                    "typeName": {
+                      "type": "string",
+                      "description": "分类名称"
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "partsId": {
+                            "type": "integer",
+                            "description": "分组 ID"
+                          },
+                          "partsName": {
+                            "type": "string",
+                            "description": "分组名称"
+                          }
+                        }
+                      },
+                      "description": "子分组"
+                    }
+                  }
+                },
+                "description": "分类列表"
+              },
+              "crowd": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "记录标识"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "名称"
+                    }
+                  }
+                },
+                "description": "适用人群"
+              },
+              "service": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "记录标识"
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "正文或说明"
+                    }
+                  }
+                },
+                "description": "服务选项"
+              },
+              "term": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "记录标识"
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "正文或说明"
+                    }
+                  }
+                },
+                "description": "售后期限"
+              },
+              "brand": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "记录标识"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "名称"
+                    }
+                  }
+                },
+                "description": "品牌列表"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestSticky": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "sticky"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "置顶货源",
+        "description": "**历史验证：Web 服务有成功记录。** 推广图片位。请用 timeline 读取商品流。\n\n推广位：10 张图，每条 {id, uid, image, create_time, end_time, action, ext…}\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"sticky\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `sticky` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 记录标识 |\n| `data[].uid` | string | 商家或用户标识 |\n| `data[].image` | string 或 null | 推广图地址 |",
+        "x-group": "分类与发现",
+        "x-evidence": "web"
+      },
+      "ResultSticky": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "sticky"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "记录标识"
+                },
+                "uid": {
+                  "type": "string",
+                  "description": "商家或用户标识"
+                },
+                "image": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "推广图地址"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestTimeline": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "timeline"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 80,
+            "default": 30,
+            "description": "每页条数"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "货源时间线",
+        "description": "**历史验证：Web 服务有成功记录。** 从这里开始。取 result 数组中同一条记录的 code、id、holder，分别用于详情、推荐和店铺。动态列表可能重复，按 id 去重。\n\n「找货」页的两列货源流：data.result 是货源数组；data.superShow、data.attr 在这一页不展示\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"timeline\",\n  \"page\": 0,\n  \"size\": 1\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `timeline` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `size` | integer | 可选 | 每页条数 默认 `30`。 范围 1–80。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.result` | array | 主要结果 |\n| `data.result[]` | object | 列表元素 |\n| `data.result[].id` | string | 货源 ID，供推荐接口使用 |\n| `data.result[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data.result[].title` | string 或 null | 标题 |\n| `data.result[].description` | string 或 null | 正文或说明 |\n| `data.result[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data.result[].holder` | string 或 null | 发布商家 uid |\n| `data.result[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data.result[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data.result[].address` | string 或 null | 地区 |\n| `data.result[].pictureCount` | integer | 商品图片数 |\n| `data.result[].pics` | object | 商品媒体 |\n| `data.result[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data.result[].pics.picList[]` | string | 列表元素 |\n| `data.result[].views` | integer 或 null | 浏览量 |\n| `data.superShow` | array | 顶部推荐位 |\n| `data.attr` | array | 筛选项 |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultTimeline": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "timeline"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Feed"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestUnreadCount": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "unread_count"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "未读订单消息数",
+        "description": "**历史验证：Web 服务有成功记录。** 读取订单消息未读数，0 是正常结果。\n\n未读订单消息数：data.count\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"unread_count\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `unread_count` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.count` | integer | 未读条数 |",
+        "x-group": "消息与通知",
+        "x-evidence": "web"
+      },
+      "ResultUnreadCount": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "unread_count"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "未读条数"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestProductDetail": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "product_detail"
+            ]
+          },
+          "pid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "货号，取 timeline 的 data.result[].code"
+          }
+        },
+        "required": [
+          "endpoint",
+          "pid"
+        ],
+        "additionalProperties": false,
+        "title": "商品详情",
+        "description": "**历史验证：Web 服务有成功记录。** 用货号 code 查详情，不要传 32 位 id。图片取 product.pics.picList；浏览量优先取 data.views。\n\n商品详情：data.product（货源）、data.archies（商家）、data.storeAppraiseStatistics（店铺评分）、data.storeAppraise[]（评价预览）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"product_detail\",\n  \"pid\": \"${code}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `product_detail` |\n| `pid` | string | 必填 | 货号，取 timeline 的 data.result[].code |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.product` | object | 商品主体 |\n| `data.product.id` | string | 货源 ID，供推荐接口使用 |\n| `data.product.code` | string | 货号，供详情、规格及最近购买使用 |\n| `data.product.title` | string 或 null | 标题 |\n| `data.product.description` | string 或 null | 正文或说明 |\n| `data.product.price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data.product.holder` | string 或 null | 发布商家 uid |\n| `data.product.parentId` | string 或 null | 发布者关联标识，可空 |\n| `data.product.createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data.product.address` | string 或 null | 地区 |\n| `data.product.pictureCount` | integer | 商品图片数 |\n| `data.product.pics` | object | 商品媒体 |\n| `data.product.pics.picList` | array | 图片地址数组，首张为封面 |\n| `data.product.pics.picList[]` | string | 列表元素 |\n| `data.product.views` | integer 或 null | 浏览量 |\n| `data.archies` | object | 商家资料 |\n| `data.archies.id` | string | 商家记录 ID，不能代替 uid |\n| `data.archies.uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data.archies.nickName` | string 或 null | 显示昵称 |\n| `data.archies.marketName` | string 或 null | 市场名称 |\n| `data.archies.floor` | integer | 楼层 |\n| `data.archies.houseNumber` | string 或 null | 档口号 |\n| `data.archies.remark` | string 或 null | 商家简介 |\n| `data.archies.iconUrl` | string 或 null | 头像地址 |\n| `data.storeAppraise` | array | 评价预览 |\n| `data.storeAppraise[]` | object | 列表元素 |\n| `data.storeAppraise[].id` | string | 记录标识 |\n| `data.storeAppraise[].sellerUid` | string 或 null | 被评价商家 uid |\n| `data.storeAppraise[].description` | string 或 null | 正文或说明 |\n| `data.storeAppraise[].pictureNum` | integer | 图片数量 |\n| `data.storeAppraise[].overallScore` | number | 综合评分 |\n| `data.storeAppraise[].qualityScore` | number | 质量评分 |\n| `data.storeAppraise[].serviceScore` | number | 服务评分 |\n| `data.storeAppraise[].shipScore` | number | 发货评分 |\n| `data.storeAppraise[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data.storeAppraise[].pictureUrlList` | array | 评价图片地址 |\n| `data.storeAppraise[].pictureUrlList[]` | string | 列表元素 |\n| `data.views` | integer | 浏览量 |\n| `data.storeAppraiseStatistics` | object | 评分汇总 |\n| `data.storeAppraiseStatistics.overallScoreRate` | number | 好评比例 |\n| `data.storeAppraiseStatistics.qualityScoreAvg` | number | 质量平均分 |\n| `data.storeAppraiseStatistics.serviceScoreAvg` | number | 平均服务评分 |\n| `data.storeAppraiseStatistics.shipScoreAvg` | number | 平均发货评分 |\n| `data.storeAppraiseStatistics.allNum` | integer | 评价总数 |\n| `data.storeAppraiseStatistics.pictureNum` | integer | 图片数量 |\n| `data.hasCollect` | integer | 收藏标记 |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultProductDetail": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "product_detail"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "product": {
+                "$ref": "#/components/schemas/Product"
+              },
+              "archies": {
+                "$ref": "#/components/schemas/Merchant"
+              },
+              "storeAppraise": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Review"
+                },
+                "description": "评价预览"
+              },
+              "views": {
+                "type": "integer",
+                "description": "浏览量"
+              },
+              "storeAppraiseStatistics": {
+                "type": "object",
+                "properties": {
+                  "overallScoreRate": {
+                    "type": "number",
+                    "description": "好评比例"
+                  },
+                  "qualityScoreAvg": {
+                    "type": "number",
+                    "description": "质量平均分"
+                  },
+                  "serviceScoreAvg": {
+                    "type": "number",
+                    "description": "平均服务评分"
+                  },
+                  "shipScoreAvg": {
+                    "type": "number",
+                    "description": "平均发货评分"
+                  },
+                  "allNum": {
+                    "type": "integer",
+                    "description": "评价总数"
+                  },
+                  "pictureNum": {
+                    "type": "integer",
+                    "description": "图片数量"
+                  }
+                },
+                "description": "评分汇总"
+              },
+              "hasCollect": {
+                "type": "integer",
+                "description": "收藏标记"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestMerchants": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchants"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "typeId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z_,-]{0,40}$",
+            "default": "",
+            "description": "分类 ID，可空"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "商家列表",
+        "description": "**历史验证：Web 服务有成功记录。** 按分类浏览商家，typeId 取分类接口的 type[].typeId 并转成字符串。每页最多 80 条。\n\n「商户」页按分类的商家格子（每页最多 80 个商家）；带 typeId 是点了某个分类之后的那一页\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"merchants\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `merchants` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `typeId` | string | 可选 | 分类 ID，可空 取 all_types 的 type[].typeId。 默认 `\"\"`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 商家记录 ID，不能代替 uid |\n| `data[].uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].marketName` | string 或 null | 市场名称 |\n| `data[].floor` | integer | 楼层 |\n| `data[].houseNumber` | string 或 null | 档口号 |\n| `data[].remark` | string 或 null | 商家简介 |\n| `data[].iconUrl` | string 或 null | 头像地址 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultMerchants": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchants"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merchant"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestTimelineSearch": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "timeline_search"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 80,
+            "default": 30,
+            "description": "每页条数"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 0,
+            "description": "关键词，不含控制字符。"
+          },
+          "crowdId": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999999
+                },
+                "maxItems": 20
+              }
+            ],
+            "description": "人群"
+          },
+          "serviceId": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999999
+                },
+                "maxItems": 20
+              }
+            ],
+            "description": "服务"
+          },
+          "sTypeId": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999999
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999999
+                },
+                "maxItems": 20
+              }
+            ],
+            "description": "子分类"
+          },
+          "bTypeId": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999,
+            "description": "大分类"
+          },
+          "brand": {
+            "oneOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z_,-]{1,40}$"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z_,-]{1,40}$"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "maxItems": 20
+              }
+            ],
+            "description": "品牌 ID 或 ID 列表"
+          },
+          "attrName": {
+            "type": "object",
+            "maxProperties": 30,
+            "description": "键为 1–99 的十进制序号（无前导零），值为选项文字列表。",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "搜索货源",
+        "description": "**历史验证：Web 服务有成功记录。** 需要非空 keyword 或至少一个筛选键。attrName 在旧进程曾触发缓存错误，修复后未做真实复验。结果为空不能证明筛选生效。\n\n按关键词搜货源：结构和 timeline 相同。带筛选条件时另带 crowdId / serviceId / bTypeId / sTypeId / attrName / brand 里的若干个（App 的筛选页）。关键词非空或至少提供一个筛选键。\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"timeline_search\",\n  \"page\": 0,\n  \"size\": 1,\n  \"keyword\": \"${搜索词}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `timeline_search` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `size` | integer | 可选 | 每页条数 默认 `30`。 范围 1–80。 |\n| `keyword` | string | 可选 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n| `crowdId` | 整数或数组 | 可选 | 人群 人群，取 all_types 的 crowd[].id。 |\n| `serviceId` | 整数或数组 | 可选 | 服务 服务筛选的数字 ID，不可直接传 service[] 的非数字字符串。 |\n| `sTypeId` | 整数或数组 | 可选 | 子分类 子分类数字 ID，须与所选大分类匹配。 |\n| `bTypeId` | integer | 可选 | 大分类 大分类数字 ID，见 all_types 的 type[].typeId。 范围 0–999999。 |\n| `brand` | 字符串、整数或数组 | 可选 | 品牌 ID 或 ID 列表 品牌，见 all_types 的 brand[].id。 |\n| `attrName` | object | 可选 | 键为 1–99 的十进制序号（无前导零），值为选项文字列表。 属性序号对应选项文本，如 {\"1\":[\"黑色\"]}，序号 1–99。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.result` | array | 主要结果 |\n| `data.result[]` | object | 列表元素 |\n| `data.result[].id` | string | 货源 ID，供推荐接口使用 |\n| `data.result[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data.result[].title` | string 或 null | 标题 |\n| `data.result[].description` | string 或 null | 正文或说明 |\n| `data.result[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data.result[].holder` | string 或 null | 发布商家 uid |\n| `data.result[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data.result[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data.result[].address` | string 或 null | 地区 |\n| `data.result[].pictureCount` | integer | 商品图片数 |\n| `data.result[].pics` | object | 商品媒体 |\n| `data.result[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data.result[].pics.picList[]` | string | 列表元素 |\n| `data.result[].views` | integer 或 null | 浏览量 |\n| `data.superShow` | array | 顶部推荐位 |\n| `data.attr` | array | 筛选项 |",
+        "anyOf": [
+          {
+            "required": [
+              "keyword"
+            ],
+            "properties": {
+              "keyword": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "crowdId"
+            ]
+          },
+          {
+            "required": [
+              "serviceId"
+            ]
+          },
+          {
+            "required": [
+              "bTypeId"
+            ]
+          },
+          {
+            "required": [
+              "sTypeId"
+            ]
+          },
+          {
+            "required": [
+              "attrName"
+            ]
+          },
+          {
+            "required": [
+              "brand"
+            ]
+          }
+        ],
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultTimelineSearch": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "timeline_search"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Feed"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestKeywordSuggest": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "keyword_suggest"
+            ]
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 1,
+            "description": "关键词，不含控制字符。"
+          }
+        },
+        "required": [
+          "endpoint",
+          "keyword"
+        ],
+        "additionalProperties": false,
+        "title": "搜索联想词",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 输入部分关键词获取联想词；无命中返回空数组。\n\n搜索联想词：字符串数组\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"keyword_suggest\",\n  \"keyword\": \"${搜索词}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `keyword_suggest` |\n| `keyword` | string | 必填 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 联想词列表 |\n| `data[]` | string | 列表元素 |",
+        "x-group": "分类与发现",
+        "x-evidence": "pc-only"
+      },
+      "ResultKeywordSuggest": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "keyword_suggest"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestStoreInfo": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_info"
+            ]
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "店铺信息",
+        "description": "**历史验证：Web 服务有成功记录。** 商家主体字段名为 archies；商家 uid 与商家记录 id 不是同一个值。\n\n商家主页头部：data.archies（商家）、data.user（商家账号）、data.userLabel[]（分类标签）等\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"store_info\",\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `store_info` |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.archies` | object | 商家资料 |\n| `data.archies.id` | string | 商家记录 ID，不能代替 uid |\n| `data.archies.uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data.archies.nickName` | string 或 null | 显示昵称 |\n| `data.archies.marketName` | string 或 null | 市场名称 |\n| `data.archies.floor` | integer | 楼层 |\n| `data.archies.houseNumber` | string 或 null | 档口号 |\n| `data.archies.remark` | string 或 null | 商家简介 |\n| `data.archies.iconUrl` | string 或 null | 头像地址 |\n| `data.userLabel` | array | 商家标签 |\n| `data.userLabel[]` | object | 列表元素 |\n| `data.userLabel[].label_id` | string | 标签标识 |\n| `data.userLabel[].label_name` | string | 标签名 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultStoreInfo": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_info"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "archies": {
+                "$ref": "#/components/schemas/Merchant"
+              },
+              "userLabel": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label_id": {
+                      "type": "string",
+                      "description": "标签标识"
+                    },
+                    "label_name": {
+                      "type": "string",
+                      "description": "标签名"
+                    }
+                  }
+                },
+                "description": "商家标签"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestStoreProducts": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_products"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 80,
+            "default": 30,
+            "description": "每页条数"
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 0,
+            "description": "关键词，不含控制字符。"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "店铺货源",
+        "description": "**历史验证：Web 服务有成功记录。** uid 取商家 uid 或货源 holder；keyword 用于店内搜索。\n\n商家主页的货源列表（带发布者 pvo）；带 keyword 是店内搜索（keyWord 加 type 4）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"store_products\",\n  \"page\": 0,\n  \"size\": 1,\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `store_products` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `size` | integer | 可选 | 每页条数 默认 `30`。 范围 1–80。 |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n| `keyword` | string | 可选 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 货源 ID，供推荐接口使用 |\n| `data[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data[].title` | string 或 null | 标题 |\n| `data[].description` | string 或 null | 正文或说明 |\n| `data[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data[].holder` | string 或 null | 发布商家 uid |\n| `data[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data[].address` | string 或 null | 地区 |\n| `data[].pictureCount` | integer | 商品图片数 |\n| `data[].pics` | object | 商品媒体 |\n| `data[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data[].pics.picList[]` | string | 列表元素 |\n| `data[].views` | integer 或 null | 浏览量 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultStoreProducts": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_products"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestMerchantSearch": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchant_search"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 0,
+            "description": "关键词，不含控制字符。"
+          },
+          "ktype": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "default": 1,
+            "description": "1 搜商家名/简介；2 搜微信找商家"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "商家搜索",
+        "description": "**历史验证：Web 服务有成功记录。** 不传关键词查看默认列表。搜索结果中的 uid 可查店铺和评价。\n\n商家搜索：商家数组；不填关键词就是默认列表。ktype 1 搜商家名/简介，2 搜微信找商家\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"merchant_search\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `merchant_search` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `keyword` | string | 可选 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n| `ktype` | integer | 可选 | 1 搜商家名/简介；2 搜微信找商家 默认 `1`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 商家记录 ID，不能代替 uid |\n| `data[].uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].marketName` | string 或 null | 市场名称 |\n| `data[].floor` | integer | 楼层 |\n| `data[].houseNumber` | string 或 null | 档口号 |\n| `data[].remark` | string 或 null | 商家简介 |\n| `data[].iconUrl` | string 或 null | 头像地址 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultMerchantSearch": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchant_search"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merchant"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestBaseUserInfo": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "base_user_info"
+            ]
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "用户基本信息",
+        "description": "**历史验证：Web 服务有成功记录。** 用户基础名片，只展示昵称、头像、注册提示等基础字段。\n\n用户名片弹窗：{nickName, createMessage, iconUrl, id}\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"base_user_info\",\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `base_user_info` |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.id` | string | 记录标识 |\n| `data.nickName` | string 或 null | 显示昵称 |\n| `data.iconUrl` | string 或 null | 头像地址 |\n| `data.createMessage` | string 或 null | 注册时间提示 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultBaseUserInfo": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "base_user_info"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "记录标识"
+              },
+              "nickName": {
+                "type": "string",
+                "nullable": true,
+                "description": "显示昵称"
+              },
+              "iconUrl": {
+                "type": "string",
+                "nullable": true,
+                "description": "头像地址"
+              },
+              "createMessage": {
+                "type": "string",
+                "nullable": true,
+                "description": "注册时间提示"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestStoreReviews": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_reviews"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          },
+          "type": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "default": 0,
+            "description": "0 全部；1 有图；2 好评"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "商家评价",
+        "description": "**历史验证：Web 服务有成功记录。** 按商家查询评价。type=0 全部、1 有图、2 好评。不要与评价排行的 type 混用。\n\n商家评价列表：每条含评价人 userVO、被评商家 archivesMouthsVO、商品 orderGoodsVO[]、图片 pictureUrlList[]\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"store_reviews\",\n  \"page\": 0,\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `store_reviews` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n| `type` | integer | 可选 | 0 全部；1 有图；2 好评 默认 `0`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 记录标识 |\n| `data[].sellerUid` | string 或 null | 被评价商家 uid |\n| `data[].description` | string 或 null | 正文或说明 |\n| `data[].pictureNum` | integer | 图片数量 |\n| `data[].overallScore` | number | 综合评分 |\n| `data[].qualityScore` | number | 质量评分 |\n| `data[].serviceScore` | number | 服务评分 |\n| `data[].shipScore` | number | 发货评分 |\n| `data[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data[].pictureUrlList` | array | 评价图片地址 |\n| `data[].pictureUrlList[]` | string | 列表元素 |",
+        "x-group": "评价与售后",
+        "x-evidence": "web"
+      },
+      "ResultStoreReviews": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "store_reviews"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestProductRecommend": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "product_recommend"
+            ]
+          },
+          "pid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "货源的 32 位 id，不是货号 code"
+          }
+        },
+        "required": [
+          "endpoint",
+          "pid"
+        ],
+        "additionalProperties": false,
+        "title": "商品推荐",
+        "description": "**历史验证：Web 服务有成功记录。** 按货源 id 查询推荐，不用货号。返回值本身是数组，不再套 result。\n\n商品详情页底部的推荐货源（每条和店铺货源同构，pvo 为空）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"product_recommend\",\n  \"pid\": \"${id}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `product_recommend` |\n| `pid` | string | 必填 | 货源的 32 位 id，不是货号 code |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 货源 ID，供推荐接口使用 |\n| `data[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data[].title` | string 或 null | 标题 |\n| `data[].description` | string 或 null | 正文或说明 |\n| `data[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data[].holder` | string 或 null | 发布商家 uid |\n| `data[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data[].address` | string 或 null | 地区 |\n| `data[].pictureCount` | integer | 商品图片数 |\n| `data[].pics` | object | 商品媒体 |\n| `data[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data[].pics.picList[]` | string | 列表元素 |\n| `data[].views` | integer 或 null | 浏览量 |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultProductRecommend": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "product_recommend"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestVoiceTimeline": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "voice_timeline"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 1,
+            "description": "关键词，不含控制字符。"
+          }
+        },
+        "required": [
+          "endpoint",
+          "keyword"
+        ],
+        "additionalProperties": false,
+        "title": "语音货源时间线",
+        "description": "**历史验证：Web 服务有成功记录。** 提交文字而非音频。结果取 result.goodsDOS，不是 result 数组。\n\n搜索页点「搜索」后的结果页：data.result.goodsDOS 是货源，data.result.searchKey 是关键词，data.superShow 是顶部推荐位，data.attr 是筛选条\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"voice_timeline\",\n  \"page\": 0,\n  \"keyword\": \"${搜索词}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `voice_timeline` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `keyword` | string | 必填 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.result` | object | 主要结果 |\n| `data.result.goodsDOS` | array | 货源列表 |\n| `data.result.goodsDOS[]` | object | 列表元素 |\n| `data.result.goodsDOS[].id` | string | 货源 ID，供推荐接口使用 |\n| `data.result.goodsDOS[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data.result.goodsDOS[].title` | string 或 null | 标题 |\n| `data.result.goodsDOS[].description` | string 或 null | 正文或说明 |\n| `data.result.goodsDOS[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data.result.goodsDOS[].holder` | string 或 null | 发布商家 uid |\n| `data.result.goodsDOS[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data.result.goodsDOS[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data.result.goodsDOS[].address` | string 或 null | 地区 |\n| `data.result.goodsDOS[].pictureCount` | integer | 商品图片数 |\n| `data.result.goodsDOS[].pics` | object | 商品媒体 |\n| `data.result.goodsDOS[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data.result.goodsDOS[].pics.picList[]` | string | 列表元素 |\n| `data.result.goodsDOS[].views` | integer 或 null | 浏览量 |\n| `data.result.searchKey` | array | 搜索词列表 |\n| `data.superShow` | array | 顶部推荐位 |\n| `data.attr` | array | 筛选项 |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultVoiceTimeline": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "voice_timeline"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "object",
+                "properties": {
+                  "goodsDOS": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Product"
+                    },
+                    "description": "货源列表"
+                  },
+                  "searchKey": {
+                    "type": "array",
+                    "items": {},
+                    "description": "搜索词列表"
+                  }
+                },
+                "description": "主要结果"
+              },
+              "superShow": {
+                "type": "array",
+                "items": {},
+                "description": "顶部推荐位"
+              },
+              "attr": {
+                "type": "array",
+                "items": {},
+                "description": "筛选项"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestMerchantsByType": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchants_by_type"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "按类型取商家",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 商家分类入口列表，不是单个商家的详情。\n\n按类型分组的商家入口（App 这一版没有页面用它）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"merchants_by_type\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `merchants_by_type` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 记录标识 |\n| `data[].name` | string | 名称 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "pc-only"
+      },
+      "ResultMerchantsByType": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "merchants_by_type"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "记录标识"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestGoodsSpec": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "goods_spec"
+            ]
+          },
+          "goods": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "货号，取 timeline 的 data.result[].code"
+          }
+        },
+        "required": [
+          "endpoint",
+          "goods"
+        ],
+        "additionalProperties": false,
+        "title": "商品规格",
+        "description": "**历史验证：Web 服务有成功记录。** 同一货号可能有多个规格。库存、价格分别取各规格字段，不用标题推断。\n\n商品规格弹窗：data.goodsSpec[] 每项 {specName, specGoodsPrice, specGoodsStorage, specSaleNum…}（界面只显示 specName）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"goods_spec\",\n  \"goods\": \"${code}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `goods_spec` |\n| `goods` | string | 必填 | 货号，取 timeline 的 data.result[].code |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.code` | string | 货号 |\n| `data.productName` | string 或 null | 商品名 |\n| `data.picUrl` | string 或 null | 图片地址 |\n| `data.description` | string 或 null | 正文或说明 |\n| `data.goodsSpec` | array | 规格列表 |\n| `data.goodsSpec[]` | object | 列表元素 |\n| `data.goodsSpec[].id` | string | 记录标识 |\n| `data.goodsSpec[].goodsCode` | string | 所属货号 |\n| `data.goodsSpec[].specName` | string 或 null | 规格名称 |\n| `data.goodsSpec[].specGoodsPrice` | number | 规格售价（元） |\n| `data.goodsSpec[].specGoodsStorage` | integer | 规格库存 |\n| `data.goodsSpec[].specSaleNum` | integer | 规格销量 |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultGoodsSpec": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "goods_spec"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "货号"
+              },
+              "productName": {
+                "type": "string",
+                "nullable": true,
+                "description": "商品名"
+              },
+              "picUrl": {
+                "type": "string",
+                "nullable": true,
+                "description": "图片地址"
+              },
+              "description": {
+                "type": "string",
+                "nullable": true,
+                "description": "正文或说明"
+              },
+              "goodsSpec": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Spec"
+                },
+                "description": "规格列表"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestViewedProducts": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "viewed_products"
+            ]
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "指定用户货源",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 该商家的浏览记录。没有记录时返回空数组。\n\n「我在该店铺浏览过的货」：货源数组（游客态多半是空的）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"viewed_products\",\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `viewed_products` |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 货源 ID，供推荐接口使用 |\n| `data[].code` | string | 货号，供详情、规格及最近购买使用 |\n| `data[].title` | string 或 null | 标题 |\n| `data[].description` | string 或 null | 正文或说明 |\n| `data[].price` | number 或 null | 显示价格（元），为空或非正时不展示 |\n| `data[].holder` | string 或 null | 发布商家 uid |\n| `data[].parentId` | string 或 null | 发布者关联标识，可空 |\n| `data[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data[].address` | string 或 null | 地区 |\n| `data[].pictureCount` | integer | 商品图片数 |\n| `data[].pics` | object | 商品媒体 |\n| `data[].pics.picList` | array | 图片地址数组，首张为封面 |\n| `data[].pics.picList[]` | string | 列表元素 |\n| `data[].views` | integer 或 null | 浏览量 |",
+        "x-group": "货源与商品",
+        "x-evidence": "pc-only"
+      },
+      "ResultViewedProducts": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "viewed_products"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestHotBrands": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "hot_brands"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "热门类型品牌",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 按类型 ID 分组。遍历对象的键，每个值都是品牌数组。\n\n筛选页的「热门品牌」：{类型id: [{id, name, icon, eng, search…}]}\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"hot_brands\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `hot_brands` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 按类型 ID 分组的品牌 |\n| `data.{类型ID}` | array | 该类型下的品牌列表 |\n| `data.{类型ID}[]` | object | 列表元素 |\n| `data.{类型ID}[].name` | string 或 null | 名称 |",
+        "x-group": "分类与发现",
+        "x-evidence": "pc-only"
+      },
+      "ResultHotBrands": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "hot_brands"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "名称"
+                  }
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestRecentSales": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "recent_sales"
+            ]
+          },
+          "goods": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "货号，取 timeline 的 data.result[].code"
+          }
+        },
+        "required": [
+          "endpoint",
+          "goods"
+        ],
+        "additionalProperties": false,
+        "title": "最近售出",
+        "description": "**历史验证：Web 服务有成功记录。** 最近购买预览，最多 4 条。没有记录时 list 为空，不能传 page。\n\n商品详情的「最近购买」：{total, monthSaleCount, list[]}\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"recent_sales\",\n  \"goods\": \"${code}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `recent_sales` |\n| `goods` | string | 必填 | 货号，取 timeline 的 data.result[].code |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.total` | integer | 总记录数 |\n| `data.monthSaleCount` | integer | 月售数量 |\n| `data.list` | array | 最近购买记录 |\n| `data.list[]` | object | 列表元素 |\n| `data.list[].nick_name` | string 或 null | 买家展示名 |\n| `data.list[].specInfo` | string 或 null | 成交规格 |\n| `data.list[].createTime` | integer | 创建时间（毫秒时间戳） |",
+        "x-group": "货源与商品",
+        "x-evidence": "web"
+      },
+      "ResultRecentSales": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "recent_sales"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "description": "总记录数"
+              },
+              "monthSaleCount": {
+                "type": "integer",
+                "description": "月售数量"
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nick_name": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "买家展示名"
+                    },
+                    "specInfo": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "成交规格"
+                    },
+                    "createTime": {
+                      "type": "integer",
+                      "description": "创建时间（毫秒时间戳）"
+                    }
+                  }
+                },
+                "description": "最近购买记录"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestFollowedMerchants": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "followed_merchants"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "关注的商家",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 旧版关注列表，不支持翻页。按页签查询使用 follow_list。\n\n关注页「异常商家」子页签的旧形态（normal=2、每页 10）；游客态是空数组\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"followed_merchants\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `followed_merchants` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 商家记录 ID，不能代替 uid |\n| `data[].uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].marketName` | string 或 null | 市场名称 |\n| `data[].floor` | integer | 楼层 |\n| `data[].houseNumber` | string 或 null | 档口号 |\n| `data[].remark` | string 或 null | 商家简介 |\n| `data[].iconUrl` | string 或 null | 头像地址 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "pc-only"
+      },
+      "ResultFollowedMerchants": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "followed_merchants"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merchant"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestAppraiseList": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "appraise_list"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "type": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0,
+            "description": "0 最新；1 总榜"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "评价排行",
+        "description": "**历史验证：Web 服务有成功记录。** 跨店评价排行。type=0 最新，1 总榜。sellerUid 可查询商家。\n\n评价榜单：每条结构同商家评价，另带被评商家 archivesMouthsVO；type 0 最新、1 总榜\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"appraise_list\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `appraise_list` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `type` | integer | 可选 | 0 最新；1 总榜 默认 `0`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 记录标识 |\n| `data[].sellerUid` | string 或 null | 被评价商家 uid |\n| `data[].description` | string 或 null | 正文或说明 |\n| `data[].pictureNum` | integer | 图片数量 |\n| `data[].overallScore` | number | 综合评分 |\n| `data[].qualityScore` | number | 质量评分 |\n| `data[].serviceScore` | number | 服务评分 |\n| `data[].shipScore` | number | 发货评分 |\n| `data[].createdTime` | integer | 创建时间（毫秒时间戳） |\n| `data[].pictureUrlList` | array | 评价图片地址 |\n| `data[].pictureUrlList[]` | string | 列表元素 |",
+        "x-group": "评价与售后",
+        "x-evidence": "web"
+      },
+      "ResultAppraiseList": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "appraise_list"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestAppraisePreview": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "appraise_preview"
+            ]
+          },
+          "uid": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{1,32}$",
+            "description": "商家 uid，取商家列表的 uid 或货源的 holder"
+          }
+        },
+        "required": [
+          "endpoint",
+          "uid"
+        ],
+        "additionalProperties": false,
+        "title": "评价预览",
+        "description": "**历史验证：Web 服务有成功记录。** 店铺评分摘要，overallScoreRate 为好评比例。\n\n商家评价页顶部统计：好评率 overallScoreRate、三项评分均值、pictureNum、allNum\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"appraise_preview\",\n  \"uid\": \"${holder}\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `appraise_preview` |\n| `uid` | string | 必填 | 商家 uid，取商家列表的 uid 或货源的 holder |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | object | 业务结果 |\n| `data.overallScoreRate` | number | 好评比例 |\n| `data.qualityScoreAvg` | number | 质量平均分 |\n| `data.serviceScoreAvg` | number | 平均服务评分 |\n| `data.shipScoreAvg` | number | 平均发货评分 |\n| `data.allNum` | integer | 评价总数 |\n| `data.pictureNum` | integer | 图片数量 |",
+        "x-group": "评价与售后",
+        "x-evidence": "web"
+      },
+      "ResultAppraisePreview": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "appraise_preview"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "overallScoreRate": {
+                "type": "number",
+                "description": "好评比例"
+              },
+              "qualityScoreAvg": {
+                "type": "number",
+                "description": "质量平均分"
+              },
+              "serviceScoreAvg": {
+                "type": "number",
+                "description": "平均服务评分"
+              },
+              "shipScoreAvg": {
+                "type": "number",
+                "description": "平均发货评分"
+              },
+              "allNum": {
+                "type": "integer",
+                "description": "评价总数"
+              },
+              "pictureNum": {
+                "type": "integer",
+                "description": "图片数量"
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestComplaints": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "complaints"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "投诉明细",
+        "description": "**历史验证：Web 服务有成功记录。** 当前会话的售后记录，不是任意商家的投诉查询。仅有空数组样本，非空条目结构未确认。\n\n售后记录（登录账号自己作为商家的投诉明细；游客态是空数组）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"complaints\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `complaints` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |",
+        "x-group": "评价与售后",
+        "x-evidence": "web"
+      },
+      "ResultComplaints": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "complaints"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {},
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestCarousel": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "carousel"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "轮播",
+        "description": "**历史验证：仅电脑端有成功记录，未确认 Web 调用。** 首页轮播播报，不是商品列表。\n\n好评播报的数据：[{nickName, iconUrl, orderPrice, timeDiff, createdTime, sysTime}]（App 里没找到展示它的调用点）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"carousel\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `carousel` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].uid` | string | 播报关联用户标识 |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].orderPrice` | number | 播报订单金额 |",
+        "x-group": "分类与发现",
+        "x-evidence": "pc-only"
+      },
+      "ResultCarousel": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "carousel"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uid": {
+                  "type": "string",
+                  "description": "商家或用户标识"
+                },
+                "nickName": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "显示昵称"
+                },
+                "orderPrice": {
+                  "type": "number",
+                  "description": "播报订单金额"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestCategorySearch": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "category_search"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "首页分类图标",
+        "description": "**历史验证：Web 服务有成功记录。** 首页分类快捷入口；search 可用作搜索关键词。\n\n「找货」页那排圆形分类图标（9 个，界面自己再补一个「更多」）；图标地址不在返回里，见 /api/catalog 的 image 部分\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"category_search\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `category_search` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].categoryId` | integer | 分类标识 |\n| `data[].categoryName` | string | 分类名称 |\n| `data[].search` | string | 建议搜索词 |",
+        "x-group": "分类与发现",
+        "x-evidence": "web"
+      },
+      "ResultCategorySearch": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "category_search"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "categoryId": {
+                  "type": "integer",
+                  "description": "分类标识"
+                },
+                "categoryName": {
+                  "type": "string",
+                  "description": "分类名称"
+                },
+                "search": {
+                  "type": "string",
+                  "description": "建议搜索词"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestAdsKeyword": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "ads_keyword"
+            ]
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "搜索框轮播词",
+        "description": "**历史验证：Web 服务有成功记录。** 首页搜索框轮播提示，返回字符串数组。\n\n「找货」页搜索框里轮播的提示词：字符串数组\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"ads_keyword\"\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `ads_keyword` |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 轮播提示词 |\n| `data[]` | string | 列表元素 |",
+        "x-group": "分类与发现",
+        "x-evidence": "web"
+      },
+      "ResultAdsKeyword": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "ads_keyword"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestRankMerchants": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "rank_merchants"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "source": {
+            "type": "integer",
+            "enum": [
+              5,
+              7,
+              8,
+              9,
+              10,
+              11
+            ],
+            "default": 8,
+            "description": "5 本月销量；7 入驻时长；8 担保排行；9 发货速度；10 回复速度；11 退货款率"
+          },
+          "typeId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z_,-]{0,40}$",
+            "default": "",
+            "description": "分类 id，可空"
+          },
+          "crow": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z_,-]{0,40}$",
+            "default": "",
+            "description": "人群 id，可空"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "榜单商家",
+        "description": "**历史验证：Web 服务有成功记录。** source 选择榜单类型；默认 8。分类和人群筛选为可选项。\n\n「榜单」页六个子页签的商家列表，source 选榜单\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"rank_merchants\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `rank_merchants` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `source` | integer | 可选 | 5 本月销量；7 入驻时长；8 担保排行；9 发货速度；10 回复速度；11 退货款率 默认 `8`。 |\n| `typeId` | string | 可选 | 分类 id，可空 取 all_types 的 type[].typeId。 默认 `\"\"`。 |\n| `crow` | string | 可选 | 人群 id，可空 取 all_types 的 crowd[].id 并转为字符串。 默认 `\"\"`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 商家记录 ID，不能代替 uid |\n| `data[].uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].marketName` | string 或 null | 市场名称 |\n| `data[].floor` | integer | 楼层 |\n| `data[].houseNumber` | string 或 null | 档口号 |\n| `data[].remark` | string 或 null | 商家简介 |\n| `data[].iconUrl` | string 或 null | 头像地址 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultRankMerchants": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "rank_merchants"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merchant"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestFollowList": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "follow_list"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "minLength": 0,
+            "description": "关键词，不含控制字符。"
+          },
+          "normal": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "default": 1,
+            "description": "0 全部；1 我的关注；2 异常商家；3 即将到期"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "关注页列表",
+        "description": "**历史验证：Web 服务有成功记录。** 按页签读取关注列表；提供关键词后使用全部页签。\n\n「关注」页三个子页签的列表，normal 选页签；带关键词时按关键词搜、normal 自动按 0 发（源码如此）\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"follow_list\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `follow_list` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `keyword` | string | 可选 | 关键词，不含控制字符。 用户输入，亦可取热词 name 或联想词。 |\n| `normal` | integer | 可选 | 0 全部；1 我的关注；2 异常商家；3 即将到期 默认 `1`。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 商家记录 ID，不能代替 uid |\n| `data[].uid` | string | 店铺、货源和评价接口使用的商家 uid |\n| `data[].nickName` | string 或 null | 显示昵称 |\n| `data[].marketName` | string 或 null | 市场名称 |\n| `data[].floor` | integer | 楼层 |\n| `data[].houseNumber` | string 或 null | 档口号 |\n| `data[].remark` | string 或 null | 商家简介 |\n| `data[].iconUrl` | string 或 null | 头像地址 |",
+        "x-group": "商家与店铺",
+        "x-evidence": "web"
+      },
+      "ResultFollowList": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "follow_list"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Merchant"
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestSystemNotices": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "system_notices"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 80,
+            "default": 30,
+            "description": "每页条数"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "系统消息",
+        "description": "**历史验证：Web 服务有成功记录。** 取最新一条用 page=0、size=1；消息列表默认每页 30 条。\n\n「消息」页「官方通知」一行（size 1 取最新一条）和「系统消息」列表（每页 30 条）：[{id, title, desc, url, imgurl, createTime, type, ext…}]\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"system_notices\",\n  \"page\": 0,\n  \"size\": 1\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `system_notices` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n| `size` | integer | 可选 | 每页条数 默认 `30`。 范围 1–80。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |\n| `data[]` | object | 列表元素 |\n| `data[].id` | string | 记录标识 |\n| `data[].title` | string 或 null | 标题 |\n| `data[].desc` | string 或 null | 消息摘要 |\n| `data[].createTime` | integer | 创建时间（毫秒时间戳） |",
+        "x-group": "消息与通知",
+        "x-evidence": "web"
+      },
+      "ResultSystemNotices": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "system_notices"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "记录标识"
+                },
+                "title": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "标题"
+                },
+                "desc": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "消息摘要"
+                },
+                "createTime": {
+                  "type": "integer",
+                  "description": "创建时间（毫秒时间戳）"
+                }
+              }
+            },
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "RequestOrderNotices": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "order_notices"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "从 0 开始；动态列表可能重复。"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "additionalProperties": false,
+        "title": "订单通知",
+        "description": "**历史验证：Web 服务有成功记录。** 订单通知。仅有空数组样本，非空条目结构未确认。\n\n「订单通知」列表：OrderNoticeEntity 数组；游客态多半是空的\n\n**请求体模板** · 将 `${…}` 换成实际值。只传本表列出的参数。\n\n```json\n{\n  \"endpoint\": \"order_notices\",\n  \"page\": 0\n}\n```\n\n| 参数 | 类型 | 要求 | 说明 |\n|---|---|---|---|\n| `endpoint` | string | 必填 | 固定为 `order_notices` |\n| `page` | integer | 可选 | 从 0 开始；动态列表可能重复。 默认 `0`。 范围 0–1000。 |\n\n**成功响应** · `ok=true` 时读取 `data`，以下为字段定义，不是返回样本。\n\n| 返回字段 | 类型 | 中文说明 |\n|---|---|---|\n| `data` | array | 业务结果 |",
+        "x-group": "消息与通知",
+        "x-evidence": "web"
+      },
+      "ResultOrderNotices": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "操作是否成功"
+          },
+          "endpoint": {
+            "type": "string",
+            "enum": [
+              "order_notices"
+            ],
+            "description": "业务操作名"
+          },
+          "tier": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "1 常规形态；2 受限形态。此字段不代表请求已获授权。"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "是否命中缓存"
+          },
+          "ms": {
+            "type": "number",
+            "description": "数据处理耗时（毫秒）"
+          },
+          "http_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "服务处理总耗时（毫秒）"
+          },
+          "decrypt": {
+            "type": "string",
+            "description": "数据解析方式"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/Quota"
+          },
+          "masked_contact": {
+            "type": "boolean",
+            "description": "是否执行联系方式遮罩"
+          },
+          "contact_mode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "masked",
+              "raw",
+              null
+            ],
+            "description": "联系方式显示策略"
+          },
+          "data": {
+            "type": "array",
+            "items": {},
+            "description": "业务结果"
+          },
+          "response": {
+            "type": "object",
+            "description": "完整业务回包，顶层 data 是其中 data 的便捷副本。"
+          }
+        },
+        "required": [
+          "ok",
+          "endpoint",
+          "tier",
+          "cached",
+          "ms",
+          "http_ms",
+          "decrypt",
+          "quota",
+          "masked_contact",
+          "contact_mode",
+          "data",
+          "response"
+        ]
+      },
+      "CallRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RequestNowCity"
+          },
+          {
+            "$ref": "#/components/schemas/RequestHotKeywords"
+          },
+          {
+            "$ref": "#/components/schemas/RequestAllTypes"
+          },
+          {
+            "$ref": "#/components/schemas/RequestSticky"
+          },
+          {
+            "$ref": "#/components/schemas/RequestTimeline"
+          },
+          {
+            "$ref": "#/components/schemas/RequestUnreadCount"
+          },
+          {
+            "$ref": "#/components/schemas/RequestProductDetail"
+          },
+          {
+            "$ref": "#/components/schemas/RequestMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/RequestTimelineSearch"
+          },
+          {
+            "$ref": "#/components/schemas/RequestKeywordSuggest"
+          },
+          {
+            "$ref": "#/components/schemas/RequestStoreInfo"
+          },
+          {
+            "$ref": "#/components/schemas/RequestStoreProducts"
+          },
+          {
+            "$ref": "#/components/schemas/RequestMerchantSearch"
+          },
+          {
+            "$ref": "#/components/schemas/RequestBaseUserInfo"
+          },
+          {
+            "$ref": "#/components/schemas/RequestStoreReviews"
+          },
+          {
+            "$ref": "#/components/schemas/RequestProductRecommend"
+          },
+          {
+            "$ref": "#/components/schemas/RequestVoiceTimeline"
+          },
+          {
+            "$ref": "#/components/schemas/RequestMerchantsByType"
+          },
+          {
+            "$ref": "#/components/schemas/RequestGoodsSpec"
+          },
+          {
+            "$ref": "#/components/schemas/RequestViewedProducts"
+          },
+          {
+            "$ref": "#/components/schemas/RequestHotBrands"
+          },
+          {
+            "$ref": "#/components/schemas/RequestRecentSales"
+          },
+          {
+            "$ref": "#/components/schemas/RequestFollowedMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/RequestAppraiseList"
+          },
+          {
+            "$ref": "#/components/schemas/RequestAppraisePreview"
+          },
+          {
+            "$ref": "#/components/schemas/RequestComplaints"
+          },
+          {
+            "$ref": "#/components/schemas/RequestCarousel"
+          },
+          {
+            "$ref": "#/components/schemas/RequestCategorySearch"
+          },
+          {
+            "$ref": "#/components/schemas/RequestAdsKeyword"
+          },
+          {
+            "$ref": "#/components/schemas/RequestRankMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/RequestFollowList"
+          },
+          {
+            "$ref": "#/components/schemas/RequestSystemNotices"
+          },
+          {
+            "$ref": "#/components/schemas/RequestOrderNotices"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "endpoint",
+          "mapping": {
+            "timeline": "#/components/schemas/RequestTimeline",
+            "timeline_search": "#/components/schemas/RequestTimelineSearch",
+            "voice_timeline": "#/components/schemas/RequestVoiceTimeline",
+            "product_detail": "#/components/schemas/RequestProductDetail",
+            "product_recommend": "#/components/schemas/RequestProductRecommend",
+            "goods_spec": "#/components/schemas/RequestGoodsSpec",
+            "recent_sales": "#/components/schemas/RequestRecentSales",
+            "viewed_products": "#/components/schemas/RequestViewedProducts",
+            "merchants": "#/components/schemas/RequestMerchants",
+            "merchant_search": "#/components/schemas/RequestMerchantSearch",
+            "store_info": "#/components/schemas/RequestStoreInfo",
+            "store_products": "#/components/schemas/RequestStoreProducts",
+            "base_user_info": "#/components/schemas/RequestBaseUserInfo",
+            "merchants_by_type": "#/components/schemas/RequestMerchantsByType",
+            "rank_merchants": "#/components/schemas/RequestRankMerchants",
+            "follow_list": "#/components/schemas/RequestFollowList",
+            "followed_merchants": "#/components/schemas/RequestFollowedMerchants",
+            "store_reviews": "#/components/schemas/RequestStoreReviews",
+            "appraise_preview": "#/components/schemas/RequestAppraisePreview",
+            "appraise_list": "#/components/schemas/RequestAppraiseList",
+            "complaints": "#/components/schemas/RequestComplaints",
+            "all_types": "#/components/schemas/RequestAllTypes",
+            "category_search": "#/components/schemas/RequestCategorySearch",
+            "hot_brands": "#/components/schemas/RequestHotBrands",
+            "hot_keywords": "#/components/schemas/RequestHotKeywords",
+            "keyword_suggest": "#/components/schemas/RequestKeywordSuggest",
+            "ads_keyword": "#/components/schemas/RequestAdsKeyword",
+            "now_city": "#/components/schemas/RequestNowCity",
+            "sticky": "#/components/schemas/RequestSticky",
+            "carousel": "#/components/schemas/RequestCarousel",
+            "unread_count": "#/components/schemas/RequestUnreadCount",
+            "system_notices": "#/components/schemas/RequestSystemNotices",
+            "order_notices": "#/components/schemas/RequestOrderNotices"
+          }
+        }
+      },
+      "CallSuccess": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ResultNowCity"
+          },
+          {
+            "$ref": "#/components/schemas/ResultHotKeywords"
+          },
+          {
+            "$ref": "#/components/schemas/ResultAllTypes"
+          },
+          {
+            "$ref": "#/components/schemas/ResultSticky"
+          },
+          {
+            "$ref": "#/components/schemas/ResultTimeline"
+          },
+          {
+            "$ref": "#/components/schemas/ResultUnreadCount"
+          },
+          {
+            "$ref": "#/components/schemas/ResultProductDetail"
+          },
+          {
+            "$ref": "#/components/schemas/ResultMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/ResultTimelineSearch"
+          },
+          {
+            "$ref": "#/components/schemas/ResultKeywordSuggest"
+          },
+          {
+            "$ref": "#/components/schemas/ResultStoreInfo"
+          },
+          {
+            "$ref": "#/components/schemas/ResultStoreProducts"
+          },
+          {
+            "$ref": "#/components/schemas/ResultMerchantSearch"
+          },
+          {
+            "$ref": "#/components/schemas/ResultBaseUserInfo"
+          },
+          {
+            "$ref": "#/components/schemas/ResultStoreReviews"
+          },
+          {
+            "$ref": "#/components/schemas/ResultProductRecommend"
+          },
+          {
+            "$ref": "#/components/schemas/ResultVoiceTimeline"
+          },
+          {
+            "$ref": "#/components/schemas/ResultMerchantsByType"
+          },
+          {
+            "$ref": "#/components/schemas/ResultGoodsSpec"
+          },
+          {
+            "$ref": "#/components/schemas/ResultViewedProducts"
+          },
+          {
+            "$ref": "#/components/schemas/ResultHotBrands"
+          },
+          {
+            "$ref": "#/components/schemas/ResultRecentSales"
+          },
+          {
+            "$ref": "#/components/schemas/ResultFollowedMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/ResultAppraiseList"
+          },
+          {
+            "$ref": "#/components/schemas/ResultAppraisePreview"
+          },
+          {
+            "$ref": "#/components/schemas/ResultComplaints"
+          },
+          {
+            "$ref": "#/components/schemas/ResultCarousel"
+          },
+          {
+            "$ref": "#/components/schemas/ResultCategorySearch"
+          },
+          {
+            "$ref": "#/components/schemas/ResultAdsKeyword"
+          },
+          {
+            "$ref": "#/components/schemas/ResultRankMerchants"
+          },
+          {
+            "$ref": "#/components/schemas/ResultFollowList"
+          },
+          {
+            "$ref": "#/components/schemas/ResultSystemNotices"
+          },
+          {
+            "$ref": "#/components/schemas/ResultOrderNotices"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "endpoint",
+          "mapping": {
+            "now_city": "#/components/schemas/ResultNowCity",
+            "hot_keywords": "#/components/schemas/ResultHotKeywords",
+            "all_types": "#/components/schemas/ResultAllTypes",
+            "sticky": "#/components/schemas/ResultSticky",
+            "timeline": "#/components/schemas/ResultTimeline",
+            "unread_count": "#/components/schemas/ResultUnreadCount",
+            "product_detail": "#/components/schemas/ResultProductDetail",
+            "merchants": "#/components/schemas/ResultMerchants",
+            "timeline_search": "#/components/schemas/ResultTimelineSearch",
+            "keyword_suggest": "#/components/schemas/ResultKeywordSuggest",
+            "store_info": "#/components/schemas/ResultStoreInfo",
+            "store_products": "#/components/schemas/ResultStoreProducts",
+            "merchant_search": "#/components/schemas/ResultMerchantSearch",
+            "base_user_info": "#/components/schemas/ResultBaseUserInfo",
+            "store_reviews": "#/components/schemas/ResultStoreReviews",
+            "product_recommend": "#/components/schemas/ResultProductRecommend",
+            "voice_timeline": "#/components/schemas/ResultVoiceTimeline",
+            "merchants_by_type": "#/components/schemas/ResultMerchantsByType",
+            "goods_spec": "#/components/schemas/ResultGoodsSpec",
+            "viewed_products": "#/components/schemas/ResultViewedProducts",
+            "hot_brands": "#/components/schemas/ResultHotBrands",
+            "recent_sales": "#/components/schemas/ResultRecentSales",
+            "followed_merchants": "#/components/schemas/ResultFollowedMerchants",
+            "appraise_list": "#/components/schemas/ResultAppraiseList",
+            "appraise_preview": "#/components/schemas/ResultAppraisePreview",
+            "complaints": "#/components/schemas/ResultComplaints",
+            "carousel": "#/components/schemas/ResultCarousel",
+            "category_search": "#/components/schemas/ResultCategorySearch",
+            "ads_keyword": "#/components/schemas/ResultAdsKeyword",
+            "rank_merchants": "#/components/schemas/ResultRankMerchants",
+            "follow_list": "#/components/schemas/ResultFollowList",
+            "system_notices": "#/components/schemas/ResultSystemNotices",
+            "order_notices": "#/components/schemas/ResultOrderNotices"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!scripts/
+!scripts/*.py
+!web/
+!web/**
+**/.env*
+**/*.pem
+**/*.key
+**/*.log
+**/*.jsonl
+**/.*
